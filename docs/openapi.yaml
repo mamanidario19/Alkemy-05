@@ -1,0 +1,305 @@
+openapi: 3.1.0
+info:
+  title: Feria Andina API
+  version: 0.2.0
+  description: >-
+    Especificación OpenAPI de Feria Andina comparada directamente contra
+    api/src/productos/productos.rutas.ts y api/src/pedidos/pedidos.rutas.ts.
+servers:
+  - url: http://localhost:3000/api
+    description: Servidor de desarrollo local (también disponible sin prefijo /api)
+
+tags:
+  - name: Productos
+    description: Consulta paginada del catálogo por cooperativa
+  - name: Pedidos
+    description: Creación de pedidos con validación de stock y cambio de estado
+
+paths:
+  /productos:
+    get:
+      tags:
+        - Productos
+      summary: Lista los productos de una cooperativa paginados de a 20
+      operationId: listarProductos
+      parameters:
+        - name: cooperativaId
+          in: query
+          required: true
+          description: Identificador entero positivo de la cooperativa
+          schema:
+            type: integer
+            minimum: 1
+        - name: pagina
+          in: query
+          required: false
+          description: Número de página (20 ítems por página)
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+      responses:
+        '200':
+          description: Lista de productos de la cooperativa (vacía si no tiene productos)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProductoCatalogo'
+        '400':
+          description: Parámetros cooperativaId o pagina inválidos
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+        '500':
+          description: Error interno genérico sin exponer detalles de infraestructura
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+
+  /pedidos:
+    post:
+      tags:
+        - Pedidos
+      summary: Arma y confirma un pedido validando stock de manera atómica
+      operationId: crearPedido
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CrearPedidoBody'
+      responses:
+        '201':
+          description: Pedido creado en estado recibido con stock descontado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PedidoGuardado'
+        '400':
+          description: Cuerpo inválido, sin ítems o cantidades/identificadores inválidos
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+        '404':
+          description: Algún producto no existe o no pertenece a la cooperativa indicada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+        '409':
+          description: Stock insuficiente para al menos un producto (sin modificar stock ni crear pedido)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+        '500':
+          description: Error interno del servidor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+
+  /pedidos/{id}/estado:
+    patch:
+      tags:
+        - Pedidos
+      summary: Avanza el estado de un pedido siguiendo recibido -> preparado -> entregado
+      operationId: cambiarEstadoPedido
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Identificador entero positivo del pedido
+          schema:
+            type: integer
+            minimum: 1
+        - name: x-cooperativa-id
+          in: header
+          required: true
+          description: Identificador de la cooperativa autenticada (aislamiento OWASP A01)
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CambiarEstadoBody'
+      responses:
+        '200':
+          description: Pedido actualizado con el nuevo estado y marca temporal actualizadoEn
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PedidoGuardado'
+        '400':
+          description: ID inválido, estado desconocido o transición fuera de orden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+        '401':
+          description: Falta la cabecera x-cooperativa-id o es inválida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+        '404':
+          description: El pedido no existe o pertenece a otra cooperativa
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+        '500':
+          description: Error interno del servidor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+
+components:
+  schemas:
+    ProductoCatalogo:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - nombre
+        - precio
+        - stock
+        - categoria
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        nombre:
+          type: string
+        precio:
+          type: number
+          minimum: 0
+        stock:
+          type: integer
+          minimum: 0
+        categoria:
+          type: string
+
+    ItemPedidoEntrada:
+      type: object
+      additionalProperties: false
+      required:
+        - productoId
+        - cantidad
+      properties:
+        productoId:
+          type: integer
+          minimum: 1
+        cantidad:
+          type: integer
+          minimum: 1
+
+    CrearPedidoBody:
+      type: object
+      additionalProperties: false
+      required:
+        - cooperativaId
+        - items
+      properties:
+        cooperativaId:
+          type: integer
+          minimum: 1
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/ItemPedidoEntrada'
+
+    EstadoPedido:
+      type: string
+      enum:
+        - recibido
+        - preparado
+        - entregado
+
+    CambiarEstadoBody:
+      type: object
+      additionalProperties: false
+      required:
+        - estado
+      properties:
+        estado:
+          $ref: '#/components/schemas/EstadoPedido'
+
+    ItemPedidoGuardado:
+      type: object
+      additionalProperties: false
+      required:
+        - productoId
+        - nombreProducto
+        - cantidad
+        - precioUnitario
+        - descuentoAplicado
+      properties:
+        productoId:
+          type: integer
+          minimum: 1
+        nombreProducto:
+          type: string
+        cantidad:
+          type: integer
+          minimum: 1
+        precioUnitario:
+          type: number
+          minimum: 0
+        descuentoAplicado:
+          type: number
+          minimum: 0
+          maximum: 1
+
+    PedidoGuardado:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - cooperativaId
+        - estado
+        - items
+        - total
+        - creadoEn
+        - actualizadoEn
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        cooperativaId:
+          type: integer
+          minimum: 1
+        estado:
+          $ref: '#/components/schemas/EstadoPedido'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ItemPedidoGuardado'
+        total:
+          type: number
+          minimum: 0
+        creadoEn:
+          type: string
+          format: date-time
+        actualizadoEn:
+          type: string
+          format: date-time
+
+    ErrorRespuesta:
+      type: object
+      additionalProperties: false
+      required:
+        - error
+      properties:
+        error:
+          type: string

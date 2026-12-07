@@ -5,6 +5,7 @@ on:
     branches: [main]
   push:
     branches: [main]
+  workflow_dispatch:
 
 # Permisos mínimos: el workflow solo necesita leer el repositorio
 permissions:
@@ -14,6 +15,7 @@ jobs:
   calidad:
     name: Lint, Typecheck y Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       # Baja el código del repositorio usando la versión oficial verificada v6
       - name: Checkout del código
