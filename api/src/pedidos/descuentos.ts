@@ -22,7 +22,7 @@ export function calcularDescuento(cantidad: number): number {
     throw new RangeError('Cantidad inválida');
   }
 
-  const esCompraMayorista = cantidad >= MINIMO_UNIDADES_MAYORISTA;
+  const esCompraMayorista = cantidad > MINIMO_UNIDADES_MAYORISTA;
   return esCompraMayorista ? PORCENTAJE_DESCUENTO_MAYORISTA : SIN_DESCUENTO;
 }
 
